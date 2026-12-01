@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather Globe</title>
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+
+<style>
+/* Clean slate and our theme colors */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #07080f;
+  --panel-bg: rgba(15, 18, 35, 0.72);
+  --panel-border: rgba(100, 140, 255, 0.12);
+  --accent-purple: #9b6dff;
+  --accent-teal: #38d9c0;
+  --text-primary: #e8ecf4;
+  --text-secondary: #8b92a8;
+  --text-dim: #555c72;
+  --glass-blur: 18px;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  --font-heading: 'Space Grotesk', sans-serif;
+  --font-body: 'Inter', sans-serif;
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Page layout */
+#app {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+#globe-container {
+  flex: 1 1 60%;
+  position: relative;
+  min-width: 300px;
+  min-height: 300px;
+  overflow: hidden;
+}
+
+#globe-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#globe-canvas:active { cursor: grabbing; }
+
+/* Glass panel with just enough blur */
+#info-panel {
+  flex: 0 0 420px;
+  max-width: 420px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 28px 24px;
+  background: var(--panel-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-left: 1px solid var(--panel-border);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-dim) transparent;
+}
+
+/* City search */
+#search-wrap { position: relative; }
+
+#search-input {
+  width: 100%;
+  padding: 12px 42px 12px 16px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  outline: none;
+  transition: border var(--transition);
+}
+#search-input::placeholder { color: var(--text-dim); }
+#search-input:focus { border-color: var(--accent-purple); box-shadow: 0 0 0 2px rgba(155,109,255,0.18); }
+
+#search-icon {
+  position: absolute; right: 14px; top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-dim); pointer-events: none; font-size: 16px;
+}
+
+#search-results {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+  background: rgba(12, 14, 28, 0.96);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  max-height: 220px; overflow-y: auto; z-index: 100;
+  display: none;
+}
+#search-results.visible { display: block; }
+
+.search-item {
+  padding: 10px 14px; cursor: pointer; font-size: 13px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  transition: background var(--transition);
+}
+.search-item:hover, .search-item:focus {
+  background: rgba(155,109,255,0.12); color: var(--text-primary); outline: none;
+}
+.search-item:last-child { border-bottom: none; }
+
+/* Quick city buttons */
+#presets { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.preset-btn {
+  padding: 6px 12px; font-size: 12px; font-family: var(--font-body); font-weight: 500;
+  background: rgba(255,255,255,0.04); border: 1px solid var(--panel-border);
+  border-radius: 20px; color: var(--text-secondary); cursor: pointer;
+  transition: all var(--transition);
+}
+.preset-btn:hover, .preset-btn:focus {
+  background: rgba(155,109,255,0.14); color: var(--text-primary);
+  border-color: var(--accent-purple); outline: none;
+}
+.preset-btn.active {
+  background: rgba(155,109,255,0.22); color: #fff; border-color: var(--accent-purple);
+}
+
+#geo-btn {
+  padding: 6px 14px; font-size: 12px; font-family: var(--font-body); font-weight: 500;
+  background: rgba(56,217,192,0.08); border: 1px solid rgba(56,217,192,0.25);
+  border-radius: 20px; color: var(--accent-teal); cursor: pointer;
+  transition: all var(--transition);
+}
+#geo-btn:hover, #geo-btn:focus { background: rgba(56,217,192,0.18); outline: none; }
+
+/* Current weather */
+#weather-section { display: flex; flex-direction: column; gap: 14px; }
+#weather-content { display: flex; flex-direction: column; gap: 12px; }
+
+#place-name {
+  font-family: var(--font-heading); font-size: 22px; font-weight: 700; letter-spacing: -0.3px;
+}
+#local-time { font-size: 13px; color: var(--text-secondary); }
+
+#current-weather {
+  display: flex; align-items: center; gap: 14px; padding: 18px;
+  background: rgba(255,255,255,0.03); border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+}
+#current-icon { font-size: 48px; line-height: 1; }
+#current-temp {
+  font-family: var(--font-heading); font-size: 48px; font-weight: 700; letter-spacing: -1px;
+}
+#current-label { font-size: 14px; color: var(--text-secondary); margin-top: 2px; }
+
+#current-details { display: grid; grid-template-columns: 1fr; gap: 10px; }
+
+.detail-card {
+  padding: 12px; background: rgba(255,255,255,0.03);
+  border: 1px solid var(--panel-border); border-radius: var(--radius-sm); text-align: center;
+}
+.detail-label {
+  font-size: 11px; color: var(--text-dim); text-transform: uppercase;
+  letter-spacing: 0.5px; margin-bottom: 4px;
+}
+.detail-value { font-family: var(--font-heading); font-size: 18px; font-weight: 600; }
+
+/* The week ahead */
+#forecast-title {
+  font-family: var(--font-heading); font-size: 15px; font-weight: 600;
+  color: var(--text-secondary); margin-top: 4px;
+}
+#forecast-row {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.forecast-card {
+  width: 100%; min-width: 0; padding: 10px 8px;
+  background: rgba(255,255,255,0.03); border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm); text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.fc-day { font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; }
+.fc-icon { font-size: 22px; }
+.fc-temps { font-size: 12px; font-weight: 500; }
+.fc-high { color: var(--text-primary); }
+.fc-low { color: var(--text-dim); margin-left: 2px; }
+
+/* Loading, errors, and credits */
+#loading-state, #error-state {
+  padding: 20px; text-align: center; color: var(--text-secondary); font-size: 14px;
+}
+#loading-state .spinner {
+  display: inline-block; width: 24px; height: 24px;
+  border: 2px solid var(--text-dim); border-top-color: var(--accent-purple);
+  border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 8px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#error-state { display: none; }
+
+#retry-btn {
+  margin-top: 10px; padding: 8px 18px; font-family: var(--font-body); font-size: 13px;
+  background: rgba(155,109,255,0.15); border: 1px solid var(--accent-purple);
+  border-radius: 20px; color: var(--accent-purple); cursor: pointer;
+  transition: background var(--transition);
+}
+#retry-btn:hover { background: rgba(155,109,255,0.3); }
+
+#attribution {
+  margin-top: auto; padding-top: 10px; font-size: 11px; color: var(--text-dim);
+  text-align: center; border-top: 1px solid rgba(255,255,255,0.04);
+}
+#attribution a { color: var(--accent-teal); text-decoration: none; }
+#footer { font-size: 11px; color: var(--text-dim); text-align: center; }
+
+/* Backup plan if WebGL is missing */
+#webgl-fallback {
+  display: none; padding: 40px 24px; text-align: center; color: var(--text-secondary);
+}
+#webgl-fallback h2 { font-family: var(--font-heading); color: var(--text-primary); margin-bottom: 10px; }
+
+/* Keyboard-friendly focus */
+*:focus-visible { outline: 2px solid var(--accent-purple); outline-offset: 2px; }
+
+/* Phone-sized layout */
+@media (max-width: 860px) {
+  #app { flex-direction: column; overflow-y: auto; }
+  #globe-container { flex: 0 0 55vh; height: 55vh; min-width: unset; }
+  #info-panel {
+    flex: 1 1 auto; max-width: 100%; height: auto;
+    border-left: none; border-top: 1px solid var(--panel-border);
+  }
+}
+
+/* Motion for people who prefer less */
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 0s !important; }
+}
+</style>
+</head>
+
+<body>
+<div id="app">
+
+  <!-- The globe -->
+  <div id="globe-container">
+    <canvas id="globe-canvas" aria-label="Interactive 3D weather globe. Click on the globe to get weather for that location."></canvas>
+    <div id="webgl-fallback">
+      <h2>WebGL Not Available</h2>
+      <p>Your browser doesn't support WebGL. Use the search box or city buttons to view weather data.</p>
+    </div>
+  </div>
+
+  <!-- Weather panel -->
+  <div id="info-panel" role="region" aria-label="Weather information">
+
+    <div id="search-wrap" role="search">
+      <label for="search-input" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Search for a city</label>
+      <input type="text" id="search-input" placeholder="Search for a city…" autocomplete="off" aria-autocomplete="list" aria-controls="search-results">
+      <span id="search-icon" aria-hidden="true">🔍</span>
+      <div id="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+
+    <div id="presets" role="group" aria-label="Preset cities">
+      <button class="preset-btn" data-lat="30.90" data-lon="75.86" data-name="Ludhiana, India">Ludhiana</button>
+      <button class="preset-btn" data-lat="19.08" data-lon="72.88" data-name="Mumbai, India">Mumbai</button>
+      <button class="preset-btn" data-lat="28.61" data-lon="77.21" data-name="Delhi, India">Delhi</button>
+      <button class="preset-btn" data-lat="51.51" data-lon="-0.13" data-name="London, UK">London</button>
+      <button class="preset-btn" data-lat="40.71" data-lon="-74.01" data-name="New York, USA">New York</button>
+      <button class="preset-btn" data-lat="35.68" data-lon="139.69" data-name="Tokyo, Japan">Tokyo</button>
+      <button class="preset-btn" data-lat="-33.87" data-lon="151.21" data-name="Sydney, Australia">Sydney</button>
+      <button id="geo-btn" aria-label="Use my location">📍 My Location</button>
+    </div>
+
+    <div id="weather-section" aria-live="polite" aria-atomic="true">
+      <div id="loading-state">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Loading weather…</p>
+      </div>
+      <div id="error-state" role="alert">
+        <p id="error-msg">Something went wrong.</p>
+        <button id="retry-btn">Retry</button>
+      </div>
+      <div id="weather-content" style="display:none;">
+        <div id="place-name">—</div>
+        <div id="local-time">—</div>
+        <div id="current-weather">
+          <span id="current-icon" aria-hidden="true"></span>
+          <div>
+            <div id="current-temp">—</div>
+            <div id="current-label">—</div>
+          </div>
+        </div>
+        <div id="current-details">
+          <div class="detail-card">
+            <div class="detail-label">Feels like</div>
+            <div class="detail-value" id="feels-like">—</div>
+          </div>
+          <div class="detail-card">
+            <div class="detail-label">Humidity</div>
+            <div class="detail-value" id="humidity">—</div>
+          </div>
+          <div class="detail-card">
+            <div class="detail-label">Wind</div>
+            <div class="detail-value" id="wind">—</div>
+          </div>
+        </div>
+        <div id="forecast-title">7-Day Forecast</div>
+        <div id="forecast-row"></div>
+      </div>
+    </div>
+
+    <div id="attribution">
+      Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>
+    </div>
+    <div id="footer">Built by Sanvi</div>
+  </div>
+</div>
+
+<!-- Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+/* Welcome to Weather Globe */
+(function () {
+  'use strict';
+
+  /* Small numbers, big responsibilities */
+  var DEG2RAD = Math.PI / 180;
+  var RAD2DEG = 180 / Math.PI;
+  var EARTH_R = 5;
+  var DRAG_THRESH = 4;
+  var ROTATE_SPD = 0.004;
+  var AUTO_ROT_SPD = 0.0008;
+  var ZOOM_SPD = 0.5;
+  var MIN_DIST = EARTH_R + 1.5;
+  var MAX_DIST = EARTH_R * 5;
+  var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* Remember weather already fetched */
+  var weatherCache = {};
+
+  /* Currently picked location */
+  var selLat = null, selLon = null, selName = null, lastKey = null;
+
+  /* Grab the page elements */
+  var canvas       = document.getElementById('globe-canvas');
+  var globeBox     = document.getElementById('globe-container');
+  var fallbackDiv  = document.getElementById('webgl-fallback');
+  var searchInput  = document.getElementById('search-input');
+  var searchResults= document.getElementById('search-results');
+  var presetBtns   = document.querySelectorAll('.preset-btn');
+  var geoBtn       = document.getElementById('geo-btn');
+  var loadingEl    = document.getElementById('loading-state');
+  var errorEl      = document.getElementById('error-state');
+  var errorMsg     = document.getElementById('error-msg');
+  var retryBtn     = document.getElementById('retry-btn');
+  var weatherEl    = document.getElementById('weather-content');
+  var elName       = document.getElementById('place-name');
+  var elTime       = document.getElementById('local-time');
+  var elIcon       = document.getElementById('current-icon');
+  var elTemp       = document.getElementById('current-temp');
+  var elLabel      = document.getElementById('current-label');
+  var elFeels      = document.getElementById('feels-like');
+  var elHumid      = document.getElementById('humidity');
+  var elWind       = document.getElementById('wind');
+  var elForecast   = document.getElementById('forecast-row');
+
+  /* Turn weather codes into human-friendly text */
+  var WMO = {
+    0:{l:'Clear sky',i:'☀️'},1:{l:'Mainly clear',i:'🌤️'},2:{l:'Partly cloudy',i:'⛅'},
+    3:{l:'Overcast',i:'☁️'},45:{l:'Fog',i:'🌫️'},48:{l:'Rime fog',i:'🌫️'},
+    51:{l:'Light drizzle',i:'🌦️'},53:{l:'Drizzle',i:'🌦️'},55:{l:'Dense drizzle',i:'🌧️'},
+    56:{l:'Freezing drizzle',i:'🌧️'},57:{l:'Dense freezing drizzle',i:'🌧️'},
+    61:{l:'Slight rain',i:'🌧️'},63:{l:'Rain',i:'🌧️'},65:{l:'Heavy rain',i:'🌧️'},
+    66:{l:'Freezing rain',i:'🌧️'},67:{l:'Heavy freezing rain',i:'🌧️'},
+    71:{l:'Slight snow',i:'🌨️'},73:{l:'Snow',i:'🌨️'},75:{l:'Heavy snow',i:'❄️'},
+    77:{l:'Snow grains',i:'❄️'},80:{l:'Light showers',i:'🌦️'},81:{l:'Showers',i:'🌧️'},
+    82:{l:'Heavy showers',i:'🌧️'},85:{l:'Snow showers',i:'🌨️'},86:{l:'Heavy snow showers',i:'🌨️'},
+    95:{l:'Thunderstorm',i:'⛈️'},96:{l:'Thunderstorm + hail',i:'⛈️'},99:{l:'Severe thunderstorm',i:'⛈️'}
+  };
+  function wmo(code) { return WMO[code] || {l:'Unknown',i:'❓'}; }
+
+  /* Fetch the weather, no API key drama */
+  function showLoading() {
+    loadingEl.style.display = 'block';
+    errorEl.style.display   = 'none';
+    weatherEl.style.display = 'none';
+  }
+  function showError(msg) {
+    loadingEl.style.display = 'none';
+    errorEl.style.display   = 'block';
+    weatherEl.style.display = 'none';
+    errorMsg.textContent    = msg || 'Something went wrong.';
+  }
+
+  function fetchWeather(lat, lon, name) {
+    showLoading();
+    var key = lat + ',' + lon;
+    var url = 'https://api.open-meteo.com/v1/forecast'
+      + '?latitude=' + lat + '&longitude=' + lon
+      + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m'
+      + '&daily=weather_code,temperature_2m_max,temperature_2m_min'
+      + '&timezone=auto&forecast_days=7';
+
+    fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      weatherCache[key] = data;
+      displayWeather(data, name);
+    }).catch(function (err) {
+      showError('Could not load weather data. ' + (err.message || ''));
+    });
+  }
+
+  function displayWeather(data, name) {
+    loadingEl.style.display = 'none';
+    errorEl.style.display   = 'none';
+    weatherEl.style.display = 'flex';
+
+    var c = data.current;
+    var d = data.daily;
+    var tz = data.timezone || 'UTC';
+    var w = wmo(c.weather_code);
+
+    elName.textContent = name;
+    try {
+      elTime.textContent = new Date().toLocaleString('en-US', {
+        timeZone: tz, weekday:'long', hour:'2-digit', minute:'2-digit', hour12:true
+      }) + '  •  ' + tz;
+    } catch(e) { elTime.textContent = tz; }
+
+    elIcon.textContent  = w.i;
+    elTemp.textContent  = Math.round(c.temperature_2m) + '°C';
+    elLabel.textContent = w.l;
+    elFeels.textContent = Math.round(c.apparent_temperature) + '°';
+    elHumid.textContent = c.relative_humidity_2m + '%';
+    elWind.textContent  = Math.round(c.wind_speed_10m) + ' km/h';
+
+    elForecast.innerHTML = '';
+    var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    for (var i = 0; i < d.time.length && i < 7; i++) {
+      var dt = new Date(d.time[i] + 'T12:00:00');
+      var dw = wmo(d.weather_code[i]);
+      var card = document.createElement('div');
+      card.className = 'forecast-card';
+      card.innerHTML = '<span class="fc-day">' + (i===0?'Today':days[dt.getDay()]) + '</span>'
+        + '<span class="fc-icon">' + dw.i + '</span>'
+        + '<span class="fc-temps"><span class="fc-high">' + Math.round(d.temperature_2m_max[i]) + '°</span>'
+        + ' <span class="fc-low">' + Math.round(d.temperature_2m_min[i]) + '°</span></span>';
+      elForecast.appendChild(card);
+    }
+
+    // Let the globe wander again after six seconds
+    placeHeld = true;
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(function(){ placeHeld = false; }, 6000);
+  }
+
+  /* Shared place picker for every input */
+  var placeHeld = false, placeTimer = null;
+
+  function selectPlace(lat, lon, name) {
+    selLat = lat; selLon = lon;
+    selName = name || (lat.toFixed(2) + '°, ' + lon.toFixed(2) + '°');
+    lastKey = lat + ',' + lon;
+
+    presetBtns.forEach(function(b){
+      b.classList.toggle('active',
+        parseFloat(b.dataset.lat)===lat && parseFloat(b.dataset.lon)===lon);
+    });
+
+    if (globeReady) {
+      setMarker(lat, lon);
+      rotateToFace(lat, lon);
+    }
+
+    if (weatherCache[lastKey]) { displayWeather(weatherCache[lastKey], selName); return; }
+    fetchWeather(lat, lon, selName);
+  }
+
+  /* Search cities without overthinking it */
+  var searchTimer = null;
+  searchInput.addEventListener('input', function(){
+    var q = searchInput.value.trim();
+    clearTimeout(searchTimer);
+    if (q.length < 2) { searchResults.className = ''; searchResults.innerHTML = ''; return; }
+    searchTimer = setTimeout(function(){ doSearch(q); }, 350);
+  });
+  document.addEventListener('click', function(e){
+    if (!searchResults.contains(e.target) && e.target !== searchInput) searchResults.className = '';
+  });
+
+  function doSearch(q) {
+    fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=6&language=en&format=json')
+    .then(function(r){ return r.json(); })
+    .then(function(data){
+      var res = data.results || [];
+      searchResults.innerHTML = '';
+      if (!res.length) {
+        searchResults.innerHTML = '<div class="search-item" style="cursor:default;color:var(--text-dim)">No results found</div>';
+        searchResults.className = 'visible'; return;
+      }
+      res.forEach(function(r){
+        var lbl = r.name + (r.admin1 ? ', '+r.admin1 : '') + (r.country ? ', '+r.country : '');
+        var el = document.createElement('div');
+        el.className = 'search-item'; el.setAttribute('role','option'); el.setAttribute('tabindex','0');
+        el.textContent = lbl;
+        el.onclick = function(){ searchResults.className=''; searchInput.value=r.name; selectPlace(r.latitude,r.longitude,lbl); };
+        el.onkeydown = function(e){ if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click();} };
+        searchResults.appendChild(el);
+      });
+      searchResults.className = 'visible';
+    }).catch(function(){
+      searchResults.innerHTML = '<div class="search-item" style="cursor:default;color:var(--text-dim)">Search failed – try again</div>';
+      searchResults.className = 'visible';
+    });
+  }
+
+  /* Shortcut cities */
+  presetBtns.forEach(function(b){
+    b.addEventListener('click', function(){ selectPlace(parseFloat(b.dataset.lat), parseFloat(b.dataset.lon), b.dataset.name); });
+  });
+
+  /* Ask politely for the user's location */
+  geoBtn.addEventListener('click', function(){
+    if (!navigator.geolocation) { showError('Geolocation not supported.'); return; }
+    geoBtn.textContent = '📍 Locating…';
+    navigator.geolocation.getCurrentPosition(function(p){
+      geoBtn.textContent = '📍 My Location';
+      selectPlace(Math.round(p.coords.latitude*100)/100, Math.round(p.coords.longitude*100)/100,
+        'Your Location ('+p.coords.latitude.toFixed(2)+'°, '+p.coords.longitude.toFixed(2)+'°)');
+    }, function(e){
+      geoBtn.textContent = '📍 My Location';
+      showError(e.code===1 ? 'Location permission denied. Allow it in browser settings.' : 'Could not get location. Try searching instead.');
+    }, {timeout:10000});
+  });
+
+  /* Try that weather call again */
+  retryBtn.addEventListener('click', function(){
+    if (selLat !== null) { delete weatherCache[lastKey]; fetchWeather(selLat, selLon, selName); }
+  });
+
+  /* Keep local time fresh */
+  setInterval(function(){
+    if (selLat !== null && weatherCache[lastKey]) {
+      var tz = weatherCache[lastKey].timezone || 'UTC';
+      try { elTime.textContent = new Date().toLocaleString('en-US',{timeZone:tz,weekday:'long',hour:'2-digit',minute:'2-digit',hour12:true})+' • '+tz; } catch(e){}
+    }
+  }, 30000);
+
+  /* Build the 3D globe */
+  var globeReady = false;
+  var scene, cam, renderer, earthGroup, earthMesh, markerGrp;
+
+  /* Rotate Earth, not the camera */
+  var gRotY = 0, gRotX = 0, tRotY = 0, tRotX = 0;
+  var camDist, tDist;
+  var autoRot = !reducedMotion;
+  var dragging = false;
+
+  /* Track mouse and finger movement */
+  var pDown = false, pSX = 0, pSY = 0, pMoved = false;
+
+  /* Check whether 3D is available */
+  var hasWebGL = (function(){
+    try { var c2 = document.createElement('canvas'); return !!(c2.getContext('webgl') || c2.getContext('experimental-webgl')); }
+    catch(e){ return false; }
+  })();
+
+  if (!hasWebGL) {
+    canvas.style.display = 'none';
+    fallbackDiv.style.display = 'block';
+    selectPlace(30.90, 75.86, 'Ludhiana, India');
+  } else {
+    try { initGlobe(); } catch(e) {
+      console.error('Globe init error:', e);
+      canvas.style.display = 'none';
+      fallbackDiv.style.display = 'block';
+      fallbackDiv.querySelector('h2').textContent = 'Globe Error';
+      fallbackDiv.querySelector('p').textContent = e.message;
+      selectPlace(30.90, 75.86, 'Ludhiana, India');
+    }
+  }
+
+  function initGlobe() {
+    scene = new THREE.Scene();
+
+    /* Camera setup */
+    camDist = tDist = EARTH_R * 2.6;
+    cam = new THREE.PerspectiveCamera(45, globeBox.clientWidth / globeBox.clientHeight, 0.1, 1000);
+    cam.position.set(0, 0, camDist);
+    cam.lookAt(0, 0, 0);
+
+    /* Paint the scene */
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(globeBox.clientWidth, globeBox.clientHeight);
+    renderer.setClearColor(0x07080f);
+
+    /* Add some space sparkle */
+    (function(){
+      var n = 2500, pos = new Float32Array(n*3);
+      for (var i = 0; i < n; i++) {
+        var r = 60 + Math.random()*100;
+        var th = Math.random()*Math.PI*2;
+        var ph = Math.acos(2*Math.random()-1);
+        pos[i*3]   = r*Math.sin(ph)*Math.cos(th);
+        pos[i*3+1] = r*Math.sin(ph)*Math.sin(th);
+        pos[i*3+2] = r*Math.cos(ph);
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xffffff, size:0.35, sizeAttenuation:true})));
+    })();
+
+    /* Group all planet pieces */
+    earthGroup = new THREE.Group();
+    scene.add(earthGroup);
+
+    /* Build the planet */
+    var sphereGeom = new THREE.SphereGeometry(EARTH_R, 64, 64);
+
+    // Load the real texture or use the backup
+    var textureLoaded = false;
+    try {
+      var loader = new THREE.TextureLoader();
+      loader.load('earth.jpg',
+        function(tex) {
+          if (textureLoaded) return;
+          textureLoaded = true;
+          earthMesh = new THREE.Mesh(sphereGeom, new THREE.MeshPhongMaterial({
+            map: tex, shininess: 8, specular: new THREE.Color(0x222244)
+          }));
+          earthGroup.add(earthMesh);
+        },
+        undefined,
+        function() { if (!textureLoaded) { textureLoaded = true; makeFallbackGlobe(sphereGeom); } }
+      );
+    } catch(e) {
+      textureLoaded = true;
+      makeFallbackGlobe(sphereGeom);
+    }
+    // Do not wait forever for the texture
+    setTimeout(function(){ if (!textureLoaded) { textureLoaded = true; makeFallbackGlobe(sphereGeom); } }, 2000);
+
+    /* Give Earth a soft glow */
+    var atmosGeom = new THREE.SphereGeometry(EARTH_R * 1.12, 64, 64);
+    var atmosMat = new THREE.ShaderMaterial({
+      vertexShader: [
+        'varying vec3 vNorm;',
+        'void main(){',
+        '  vNorm = normalize(normalMatrix * normal);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'varying vec3 vNorm;',
+        'void main(){',
+        '  float d = pow(0.65 - dot(vNorm, vec3(0,0,1)), 2.5);',
+        '  gl_FragColor = vec4(0.3, 0.5, 1.0, 1.0) * d;',
+        '}'
+      ].join('\n'),
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false
+    });
+    earthGroup.add(new THREE.Mesh(atmosGeom, atmosMat));
+
+    /* Move the sun with the clock */
+    scene.add(new THREE.AmbientLight(0x222244, 0.6));
+    var sun = new THREE.DirectionalLight(0xfff8e7, 1.6);
+    scene.add(sun);
+
+    function updateSun() {
+      var now = new Date();
+      var h = now.getUTCHours() + now.getUTCMinutes()/60 + now.getUTCSeconds()/3600;
+      var sLon = (-180 + (h/24)*360) * DEG2RAD;
+      var doy = Math.floor((now - new Date(now.getUTCFullYear(),0,0)) / 86400000);
+      var sLat = (-23.44 * Math.cos(2*Math.PI*(doy+10)/365)) * DEG2RAD;
+      var d = 50;
+      sun.position.set(d*Math.cos(sLat)*Math.sin(sLon), d*Math.sin(sLat), d*Math.cos(sLat)*Math.cos(sLon));
+    }
+    updateSun();
+
+    /* Pin the selected spot */
+    markerGrp = new THREE.Group();
+    markerGrp.visible = false;
+    var pinMat = new THREE.MeshBasicMaterial({color:0xff4466});
+    var cone = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.35, 8), pinMat);
+    cone.rotation.x = Math.PI; cone.position.y = 0.17;
+    markerGrp.add(cone);
+    markerGrp.add(new THREE.Mesh(new THREE.SphereGeometry(0.1,12,12), new THREE.MeshBasicMaterial({color:0xff6688})));
+    markerGrp.children[1].position.y = 0.42;
+    markerGrp.add(new THREE.Mesh(new THREE.RingGeometry(0.1,0.22,24), new THREE.MeshBasicMaterial({color:0xff4466,transparent:true,opacity:0.4,side:THREE.DoubleSide})));
+    earthGroup.add(markerGrp);
+
+    /* Mouse, touch, and scroll controls */
+    canvas.addEventListener('pointerdown', function(e){
+      pDown = true; pSX = e.clientX; pSY = e.clientY; pMoved = false;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', function(e){
+      if (!pDown) return;
+      var dx = e.clientX - pSX, dy = e.clientY - pSY;
+      if (!pMoved && Math.sqrt(dx*dx+dy*dy) > DRAG_THRESH) pMoved = true;
+      if (pMoved) {
+        tRotY += (e.clientX - pSX) * ROTATE_SPD;
+        tRotX -= (e.clientY - pSY) * ROTATE_SPD;
+        tRotX = Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, tRotX));
+        pSX = e.clientX; pSY = e.clientY;
+        dragging = true;
+      }
+    });
+    canvas.addEventListener('pointerup', function(e){
+      if (!pDown) return;
+      pDown = false;
+      if (!pMoved) globeClick(e);
+      dragging = false;
+    });
+    canvas.addEventListener('pointercancel', function(){ pDown = false; dragging = false; });
+
+    canvas.addEventListener('wheel', function(e){
+      e.preventDefault();
+      tDist += e.deltaY * 0.01 * ZOOM_SPD;
+      tDist = Math.max(MIN_DIST, Math.min(MAX_DIST, tDist));
+    }, {passive:false});
+
+    /* Zoom with two fingers */
+    var lastPinch = 0;
+    canvas.addEventListener('touchstart', function(e){ if(e.touches.length===2){e.preventDefault(); lastPinch=touchDist(e.touches);} },{passive:false});
+    canvas.addEventListener('touchmove', function(e){ if(e.touches.length===2){e.preventDefault(); var d2=touchDist(e.touches); tDist+=(lastPinch-d2)*0.03; tDist=Math.max(MIN_DIST,Math.min(MAX_DIST,tDist)); lastPinch=d2;} },{passive:false});
+    function touchDist(t){ var dx=t[0].clientX-t[1].clientX, dy=t[0].clientY-t[1].clientY; return Math.sqrt(dx*dx+dy*dy); }
+
+    window.addEventListener('resize', onResize);
+
+    globeReady = true;
+
+    /* Keep the globe moving smoothly */
+    var frame = 0;
+    (function loop(){
+      requestAnimationFrame(loop);
+      frame++;
+      if (frame % 60 === 0) updateSun();
+      if (autoRot && !dragging && !placeHeld) tRotY += AUTO_ROT_SPD;
+
+      var lf = reducedMotion ? 1 : 0.08;
+      gRotY += (tRotY - gRotY) * lf;
+      gRotX += (tRotX - gRotX) * lf;
+      camDist += (tDist - camDist) * lf;
+
+      earthGroup.rotation.y = gRotY;
+      earthGroup.rotation.x = gRotX;
+      cam.position.set(0, 0, camDist);
+      cam.lookAt(0, 0, 0);
+
+      renderer.render(scene, cam);
+    })();
+
+    /* Start with Ludhiana */
+    selectPlace(30.90, 75.86, 'Ludhiana, India');
+  }
+
+  /* Backup globe: simple but classy */
+  function makeFallbackGlobe(geom) {
+    earthMesh = new THREE.Mesh(geom, new THREE.MeshPhongMaterial({
+      color: 0x0a0e22, emissive: 0x040818, shininess: 10, transparent: true, opacity: 0.95
+    }));
+    earthGroup.add(earthMesh);
+
+    var lm = new THREE.LineBasicMaterial({color:0x2a4080, transparent:true, opacity:0.35});
+    for (var lat = -80; lat <= 80; lat += 20) {
+      var pts = [], cr = EARTH_R*Math.cos(lat*DEG2RAD)*1.002, cy = EARTH_R*Math.sin(lat*DEG2RAD)*1.002;
+      for (var lon = 0; lon <= 360; lon += 3)
+        pts.push(new THREE.Vector3(cr*Math.cos(lon*DEG2RAD), cy, cr*Math.sin(lon*DEG2RAD)));
+      earthGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm));
+    }
+    for (var lo = 0; lo < 360; lo += 30) {
+      var pts2 = [];
+      for (var la = -90; la <= 90; la += 3)
+        pts2.push(new THREE.Vector3(EARTH_R*1.002*Math.cos(la*DEG2RAD)*Math.cos(lo*DEG2RAD), EARTH_R*1.002*Math.sin(la*DEG2RAD), EARTH_R*1.002*Math.cos(la*DEG2RAD)*Math.sin(lo*DEG2RAD)));
+      earthGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts2), lm));
+    }
+  }
+
+  /* Drop a pin at the chosen place */
+  function setMarker(lat, lon) {
+    var phi = (90 - lat) * DEG2RAD;
+    var th  = (lon + 180) * DEG2RAD;
+    var r   = EARTH_R * 1.005;
+    markerGrp.position.set(r*Math.sin(phi)*Math.cos(th), r*Math.cos(phi), -r*Math.sin(phi)*Math.sin(th));
+    markerGrp.lookAt(0, 0, 0);
+    markerGrp.rotateX(Math.PI / 2);
+    markerGrp.visible = true;
+  }
+
+  /* Turn Earth toward the selected city */
+  function rotateToFace(lat, lon) {
+    var ty = -(lon + 90) * DEG2RAD;
+    var tx = lat * DEG2RAD * 0.5;
+    if (reducedMotion) { gRotY = ty; gRotX = tx; }
+    tRotY = ty; tRotX = tx;
+    placeHeld = true;
+  }
+
+  /* Find which place was clicked */
+  function globeClick(e) {
+    if (!earthMesh) return;
+    var rect = canvas.getBoundingClientRect();
+    var mouse = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    var rc = new THREE.Raycaster();
+    rc.setFromCamera(mouse, cam);
+    var hits = rc.intersectObject(earthMesh);
+    if (!hits.length) return;
+
+    var pt = earthGroup.worldToLocal(hits[0].point.clone());
+    var r2 = pt.length();
+    var lat = 90 - Math.acos(pt.y / r2) * RAD2DEG;
+    var lon = -(Math.atan2(-pt.z, pt.x) * RAD2DEG - 180);
+    lon = ((lon + 180) % 360 + 360) % 360 - 180;
+    lat = Math.round(lat * 100) / 100;
+    lon = Math.round(lon * 100) / 100;
+    selectPlace(lat, lon, lat.toFixed(2) + '°, ' + lon.toFixed(2) + '°');
+  }
+
+  /* Keep everything sized correctly */
+  function onResize() {
+    if (!renderer) return;
+    var w = globeBox.clientWidth, h = globeBox.clientHeight;
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+
+})();
+</script>
+</body>
+</html>
